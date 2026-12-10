@@ -1,0 +1,72 @@
+# Monitoring: Prometheus, exporters, Grafana, Uptime Kuma.
+# Prometheus also receives remote_write from other servers (see config/alloy).
+name: monitoring
+
+services:
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ../../config/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    restart: unless-stopped
+    networks: [monitoring]
+    security_opt: ["no-new-privileges:true"]
+
+  node-exporter:
+    image: ${NODE_EXPORTER_IMAGE:-prom/node-exporter:v1.9.1}
+    command:
+      - --path.rootfs=/host
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    restart: unless-stopped
+    networks: [monitoring]
+
+  cadvisor:
+    image: ${CADVISOR_IMAGE:-gcr.io/cadvisor/cadvisor:v0.52.1}
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    restart: unless-stopped
+    networks: [monitoring]
+
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.2.0}
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.${DOMAIN:?set in .env}/
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ../../config/grafana/provisioning:/etc/grafana/provisioning:ro
+    restart: unless-stopped
+    networks: [monitoring]
+    security_opt: ["no-new-privileges:true"]
+
+  uptime-kuma:
+    image: ${UPTIME_KUMA_IMAGE:-louislam/uptime-kuma:1}
+    volumes:
+      - uptime_kuma_data:/app/data
+    restart: unless-stopped
+    networks: [monitoring]
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  uptime_kuma_data:
+
+networks:
+  monitoring:
+    external: true
+    name: platform-monitoring

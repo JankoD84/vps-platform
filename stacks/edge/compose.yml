@@ -1,0 +1,42 @@
+# Edge: Cloudflare Tunnel (outbound only) -> Caddy (internal reverse proxy).
+# No service on this host publishes a port to the internet.
+name: edge
+
+services:
+  cloudflared:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.8.2}
+    command: tunnel --no-autoupdate --protocol quic run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set in .env}
+    restart: unless-stopped
+    networks: [edge]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2.10}
+    environment:
+      DOMAIN: ${DOMAIN:?set in .env}
+    volumes:
+      - ../../config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    networks: [edge, apps, monitoring]
+    security_opt: ["no-new-privileges:true"]
+    # Intentionally no `ports:` - Caddy is only reachable from cloudflared.
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+    external: true
+    name: platform-edge
+  apps:
+    external: true
+    name: platform-apps
+  monitoring:
+    external: true
+    name: platform-monitoring

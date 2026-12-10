@@ -1,0 +1,38 @@
+# TLS terminates at Cloudflare; the tunnel delivers plain HTTP to Caddy
+# on an internal Docker network. Authentication happens at Cloudflare Access
+# before a request ever reaches this host.
+{
+	auto_https off
+	admin off
+}
+
+# Grafana - Cloudflare Access (owner only)
+http://grafana.{$DOMAIN} {
+	reverse_proxy grafana:3000
+}
+
+# Forgejo - Cloudflare Access (owner email policy)
+http://git.{$DOMAIN} {
+	reverse_proxy forgejo:3000
+}
+
+# Uptime Kuma - native app authentication (public status page is intentional)
+http://status.{$DOMAIN} {
+	reverse_proxy uptime-kuma:3001
+}
+
+# Metrics ingestion from other servers (Grafana Alloy remote_write).
+# Cloudflare Access requires a dedicated service token; Caddy additionally
+# allows ONLY the remote-write endpoint. Queries, UI and admin API get 403.
+http://metrics-ingest.{$DOMAIN} {
+	@remote_write {
+		method POST
+		path /api/v1/write
+	}
+	handle @remote_write {
+		reverse_proxy prometheus:9090
+	}
+	handle {
+		respond 403
+	}
+}

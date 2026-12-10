@@ -1,0 +1,25 @@
+// Runs on every OTHER server (e.g. the application host).
+// Scrapes local exporters that are NOT published on host ports and pushes the
+// samples to the central Prometheus through Cloudflare Tunnel.
+// Auth: Cloudflare Access service token (headers below). Without it -> 403.
+
+prometheus.scrape "local" {
+  targets = [
+    {"__address__" = "node-exporter:9100", "job" = "node"},
+    {"__address__" = "cadvisor:8080",      "job" = "cadvisor"},
+  ]
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.central.receiver]
+}
+
+prometheus.remote_write "central" {
+  external_labels = { host = sys.env("HOST_LABEL") }
+
+  endpoint {
+    url = "https://metrics-ingest." + sys.env("DOMAIN") + "/api/v1/write"
+    headers = {
+      "CF-Access-Client-Id"     = sys.env("CF_ACCESS_CLIENT_ID"),
+      "CF-Access-Client-Secret" = sys.env("CF_ACCESS_CLIENT_SECRET"),
+    }
+  }
+}

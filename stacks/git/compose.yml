@@ -1,0 +1,71 @@
+# Internal Git (Forgejo) + self-hosted CI runner.
+# GitHub stays the primary source of truth; Forgejo is internal CI/mirror infrastructure.
+name: git
+
+services:
+  forgejo:
+    image: ${FORGEJO_IMAGE:-codeberg.org/forgejo/forgejo:15.0.7}
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__database__DB_TYPE: postgres
+      FORGEJO__database__HOST: postgres:5432
+      FORGEJO__database__NAME: forgejo
+      FORGEJO__database__USER: forgejo
+      FORGEJO__database__PASSWD: ${FORGEJO_DB_PASSWORD:?set in .env}
+      FORGEJO__server__ROOT_URL: https://git.${DOMAIN:?set in .env}/
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__metrics__ENABLED: "true"
+      FORGEJO__metrics__TOKEN: ${FORGEJO_METRICS_TOKEN:?set in .env}
+    volumes:
+      - forgejo_data:/data
+    restart: unless-stopped
+    networks: [apps, data, monitoring]
+    security_opt: ["no-new-privileges:true"]
+
+  runner:
+    image: ${FORGEJO_RUNNER_IMAGE:?pin the runner image in .env}
+    command: forgejo-runner daemon --config /data/config.yml
+    environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
+    volumes:
+      - runner_data:/data
+    depends_on: [docker-proxy]
+    restart: unless-stopped
+    networks: [ci]
+    security_opt: ["no-new-privileges:true"]
+
+  # The runner never gets the raw Docker socket: a filtering proxy exposes
+  # only the API calls needed to run job containers.
+  docker-proxy:
+    image: ${DOCKER_PROXY_IMAGE:-tecnativa/docker-socket-proxy:latest}
+    environment:
+      CONTAINERS: 1
+      IMAGES: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      POST: 1
+      EXEC: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+    networks: [ci]
+
+volumes:
+  forgejo_data:
+  runner_data:
+
+networks:
+  apps:
+    external: true
+    name: platform-apps
+  data:
+    external: true
+    name: platform-data
+  monitoring:
+    external: true
+    name: platform-monitoring
+  ci:
+    external: true
+    name: platform-ci

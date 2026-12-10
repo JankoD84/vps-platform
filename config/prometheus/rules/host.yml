@@ -1,0 +1,109 @@
+# Host & container health. Thresholds mirror the Grafana-managed alert rules
+# running on the platform (delivered to Telegram with a link to the runbook);
+# expressed here as portable Prometheus rules.
+groups:
+  - name: host
+    rules:
+      - alert: DiskUsageWarning
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 > 75
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} above 75%"
+          runbook: docs/runbooks/disk.md
+
+      - alert: DiskUsageCritical
+        expr: (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) * 100 > 85
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} above 85%"
+          runbook: docs/runbooks/disk.md
+
+      - alert: DiskWillFillIn24h
+        expr: predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"}[6h], 24 * 3600) < 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} predicted full within 24h"
+          runbook: docs/runbooks/disk.md
+
+      - alert: InodesCritical
+        expr: (1 - node_filesystem_files_free{fstype!~"tmpfs|overlay"} / node_filesystem_files{fstype!~"tmpfs|overlay"}) * 100 > 90
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Inodes on {{ $labels.mountpoint }} above 90%"
+          runbook: docs/runbooks/disk.md
+
+      - alert: MemoryUsageWarning
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 80
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "RAM above 80%"
+          runbook: docs/runbooks/memory.md
+
+      - alert: MemoryUsageCritical
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 > 90
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "RAM above 90%"
+          runbook: docs/runbooks/memory.md
+
+      - alert: SwapUsageWarning
+        expr: (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) * 100 > 50
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Swap above 50%"
+          runbook: docs/runbooks/memory.md
+
+      - alert: SwapUsageCritical
+        expr: (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) * 100 > 75
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Swap above 75%"
+          runbook: docs/runbooks/memory.md
+
+      - alert: CpuUsageWarning
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 85
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "CPU above 85%"
+          runbook: docs/runbooks/cpu.md
+
+      - alert: CpuUsageCritical
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100 > 95
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "CPU above 95%"
+          runbook: docs/runbooks/cpu.md
+
+  - name: containers
+    rules:
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: "Scrape target {{ $labels.job }} / {{ $labels.instance }} is down"
+          runbook: docs/runbooks/target-down.md
+
+      - alert: ContainerCrashLoop
+        expr: changes(container_start_time_seconds{name!=""}[15m]) > 2
+        labels: {severity: critical}
+        annotations:
+          summary: "Container {{ $labels.name }} restarted more than 2x in 15 min"
+          runbook: docs/runbooks/container-crashloop.md
+
+      - alert: ContainerOomKilled
+        expr: increase(container_oom_events_total{name!=""}[5m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Container {{ $labels.name }} was OOM-killed"
+          runbook: docs/runbooks/container-crashloop.md

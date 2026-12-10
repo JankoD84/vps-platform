@@ -1,0 +1,54 @@
+# Data: PostgreSQL + Redis on an internal-only network. No host ports.
+name: data
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17}
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ../../scripts/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    shm_size: 256mb
+    restart: unless-stopped
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:8}
+    # Password auth + both persistence modes (AOF for durability, RDB for snapshots).
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?set in .env}
+      - --appendonly
+      - "yes"
+      - --save
+      - "900 1 300 10 60 10000"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  pg_data:
+  redis_data:
+
+networks:
+  data:
+    external: true
+    name: platform-data
