@@ -1,0 +1,7 @@
+# Default rules + allow the placeholder-only env template.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Template with <SECRET> placeholders only"
+paths = ['''^\.env\.example$''']
